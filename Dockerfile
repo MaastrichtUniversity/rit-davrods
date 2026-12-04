@@ -1,3 +1,14 @@
+# syntax=docker/dockerfile:1
+
+ARG ENV_DAVRODS_IRODS_VERSION=5.0.2
+ARG ENV_DAVRODS_VERSION=1.5.4
+ARG ENV_IRODS_VERSION=5.1.0-0~resolute
+ARG ENV_FILEBEAT_VERSION=9.3.2
+ARG FILEBEAT_CONFIG_FILE=filebeat.yml
+ARG VHOST_FILE=davrods-vhost.conf
+ARG ALLOWED_METHODS_FILE=allowed_methods_download.conf
+ARG SSL_ENV=prod
+
 # This build-stage-image contains irods-dev, thus containing clang, which is a huge package. Separated it from the main image to minimize size
 FROM ubuntu:26.04 AS build
 
@@ -65,7 +76,8 @@ RUN apt install -y \
 ARG FILEBEAT_CONFIG_FILE
 ARG ENV_FILEBEAT_VERSION
 RUN wget https://artifacts.elastic.co/downloads/beats/filebeat/filebeat-${ENV_FILEBEAT_VERSION}-amd64.deb -O /tmp/filebeat.deb \
- && dpkg -i /tmp/filebeat.deb
+ && dpkg -i /tmp/filebeat.deb \
+ && rm -f /tmp/filebeat.deb
 ADD config/${FILEBEAT_CONFIG_FILE} /etc/filebeat/filebeat.yml
 RUN chmod go-w /etc/filebeat/filebeat.yml
 
@@ -85,7 +97,8 @@ RUN mkdir -p /etc/apt/keyrings \
 # We install the latest version of davrods, even though it does not match our iRODS version
 # This should be fine to run like this (see https://github.com/UtrechtUniversity/davrods?tab=readme-ov-file#download)
 RUN wget https://github.com/UtrechtUniversity/davrods/releases/download/${ENV_DAVRODS_IRODS_VERSION}_${ENV_DAVRODS_VERSION}/davrods-${ENV_DAVRODS_IRODS_VERSION}-${ENV_DAVRODS_VERSION}.deb -O /tmp/davrods.deb \
-    && dpkg -i --force-depends /tmp/davrods.deb
+    && dpkg -i --force-depends /tmp/davrods.deb \
+    && rm -f /tmp/davrods.deb
 
 
 # the executable 'run-httpd.sh' expects the following files to be provided
@@ -103,13 +116,14 @@ ADD config/test_only_dev_irods_dh_ca_cert.pem /tmp/test_only_dev_irods_dh_ca_cer
 ARG SSL_ENV
 # Note: Python docker image is Debian-based. So, 'dash' as /bin/sh.
 #       Strict POSIX-compliant.
-RUN if [ $SSL_ENV != "acc" ] && [ $SSL_ENV != "prod" ]; then \
+RUN if [ "${SSL_ENV}" != "acc" ] && [ "${SSL_ENV}" != "prod" ]; then \
         echo "Adding custom DataHub iRODS-CA-certificate to the CA-rootstore (FOR DEV & TEST ONLY!)..." ; \
         cp /tmp/test_only_dev_irods_dh_ca_cert.pem /usr/local/share/ca-certificates/test_only_dev_irods_dh_ca_cert.crt ; \
         update-ca-certificates ; \
     else \
         echo "Not in dev environment: Skipping update of the CA-rootstore" ; \
-    fi
+    fi \
+ && rm -f /tmp/test_only_dev_irods_dh_ca_cert.pem
 
 
 # apache2 config
@@ -123,7 +137,8 @@ RUN sed -ri \
 
 # Add security2_module config to replace "Server: Apache" header to "Server: DataHub"
 COPY config/security2_module.conf /tmp/security2_module.conf
-RUN cat tmp/security2_module.conf >> /etc/apache2/apache2.conf
+RUN cat /tmp/security2_module.conf >> /etc/apache2/apache2.conf \
+ && rm -f /tmp/security2_module.conf
 
 # Add allowed request methods
 ARG ALLOWED_METHODS_FILE
